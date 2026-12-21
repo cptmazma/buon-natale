@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>regalo.js</title>
+<meta name="claude:search" content="A Christmas surprise page styled like a computer terminal. A script boots up, then an ASCII scene plays with falling snow, a cat, a little tree with blinking lights and a wrapped present that drops from the sky, while hearts float up. A message is typed out and ends with a riddle hinting at a gift. Like a coder's animated greeting card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000;--win:#15121c;--bar:#1f1a29;--ink:#e9e4f2;--dim:#4a4358}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;display:grid;place-items:center;padding:16px;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.term{width:min(100%,760px)}
+.body{padding:0;min-height:80vh;display:flex;flex-direction:column;justify-content:center}
+pre{margin:0;white-space:pre;line-height:1.25;font-family:inherit}
+#log,#msg{white-space:pre-wrap;line-height:1.6}
+#scene{display:none;margin-bottom:12px}
+.d{color:var(--dim)}.w{color:#f3eefa}.p{color:#ff8fb6}.r{color:#ff5c7a}.y{color:#ffd166}.g{color:#7bdc8b}.b{color:#8ecbff}.o{color:#f5b971}.s{color:#c9d6ff}
+.cur::after{content:"▋";color:#ff8fb6;animation:bl 1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+#again{display:none;margin-top:18px;align-self:flex-start;font:inherit;font-size:15px;color:#ff8fb6;background:transparent;border:1px solid #ff8fb6;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+#again:focus-visible{outline:2px solid #ffd166;outline-offset:2px}
+</style>
+<div class="term">
+  <div class="body" id="body">
+    <pre id="log"></pre>
+    <pre id="scene"></pre>
+    <pre id="msg"></pre>
+    <button id="again" type="button">↻ ricomincia</button>
+  </div>
+</div>
+
+<script>
+{
+// ===== Testi da personalizzare =====
+const NOME = "Michela";
+const MESSAGGIO = [
+  ["Buon Natale, " + NOME + " ♥", "p"],
+];
+const INDIZIO = [
+  "è verde, vive in una palude",
+  "e va in giro con un ciuchino parlante 🫏",
+];
+const FINALE = "ora vai a scartarlo 🎁";
+// ====================================
+
+const W = 44, H = 19, GROUND = 16;
+const $ = id => document.getElementById(id);
+const logEl = $("log"), sceneEl = $("scene"), msgEl = $("msg"), again = $("again");
+let ch, fg, run = 0, raf = 0;
+
+function fit() {
+  const avail = Math.min(window.innerWidth - 32, 760);
+  const px = Math.max(8, Math.min(19, avail / (W * 0.61)));
+  sceneEl.style.fontSize = px + "px";
+  const t = Math.max(12, Math.min(17, px * 0.95));
+  logEl.style.fontSize = t + "px";
+  msgEl.style.fontSize = t + "px";
+}
+window.addEventListener("resize", fit);
+fit();
+
+function clear() {
+  ch = Array.from({length: H}, () => Array(W).fill(" "));
+  fg = Array.from({length: H}, () => Array(W).fill("d"));
+}
+function put(x, y, s, c) {
+  const a = [...s];
+  for (let i = 0; i < a.length; i++) {
+    const xx = x + i;
+    if (y < 0 || y >= H || xx < 0 || xx >= W || a[i] === " ") continue;
+    ch[y][xx] = a[i]; fg[y][xx] = c;
+  }
+}
+const esc = c => c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c;
+function render() {
+  let out = "";
+  for (let y = 0; y < H; y++) {
+    let last = null;
+    for (let x = 0; x < W; x++) {
+      const c = fg[y][x];
+      if (c !== last) { if (last) out += "</span>"; out += '<span class="' + c + '">'; last = c; }
+      out += esc(ch[y][x]);
+    }
+    out += "</span>\n";
+  }
+  sceneEl.innerHTML = out;
+}
+
+// --- scene pieces ---
+let flakes = [], hearts = [], lastHeart = -1e9;
+function initSnow() {
+  flakes = Array.from({length: 26}, () => ({
+    x: Math.random() * W, y: Math.random() * GROUND,
+    v: 0.04 + Math.random() * 0.06, c: Math.random() < 0.7 ? "*" : "·",
+  }));
+}
+function drawSnow(k, t) {
+  const n = Math.min(flakes.length, Math.floor(t / 90));
+  for (const f of flakes.slice(0, n)) {
+    f.y += f.v * k; f.x += Math.sin(f.y * 0.8) * 0.03 * k;
+    if (f.y >= GROUND) { f.y = 0; f.x = Math.random() * W; }
+    put(Math.floor(f.x), Math.floor(f.y), f.c, "s");
+  }
+}
+function drawGround() {
+  put(0, GROUND, "_".repeat(W), "d");
+  put(0, GROUND + 1, " .  ·   .    ·  .   ·    .  ·   .   ·  .  ", "d");
+}
+function drawCat(t) {
+  if (t < CAT) return;
+  const walk = Math.min(1, (t - CAT) / 3200);
+  const x = Math.round(-8 + walk * 13), y = GROUND - 5;
+  const moving = walk < 1;
+  const blink = !moving && (t % 3200) < 160;
+  put(x, y,     " /\\_/\\", "o");
+  put(x, y + 1, "(     )", "o");
+  put(x + 2, y + 1, blink ? "-.-" : "o.o", "g");
+  put(x + 3, y + 1, ".", "p");
+  put(x, y + 2, " > ^ <", "o");
+  put(x + 3, y + 2, "^", "p");
+  put(x, y + 3, " /   \\", "o");
+  const step = Math.floor(t / 220) % 2;
+  put(x, y + 4, moving ? (step ? "(_/ \\_)" : "(_\\ /_)") : "(_| |_)", "o");
+  put(x + 7, y + 4, moving ? "~" : (Math.floor(t / 450) % 2 ? "~" : "_/"), "o");
+}
+const TREE = 2600, CAT = 5200, FLOWER = 9000, MSG = 12600;
+function drawTree(t) {
+  const x = 33, y = GROUND - 6;
+  if (t < TREE) return;
+  const shown = Math.floor((t - TREE) / 320);
+  const lit = t > TREE + 6 * 320 + 300;
+  const rows = ["    *", "   /o\\", "  /o o\\", " /o o o\\", "/_______\\", "   |_|"];
+  const cols = ["r", "y", "b", "p"];
+  let k = 0;
+  rows.forEach((r, i) => {
+    if (5 - i > shown) return;
+    [...r].forEach((c, j) => {
+      if (c === " ") return;
+      let cl = "g";
+      if (c === "*") cl = lit ? "y" : "d";
+      else if (c === "o") cl = lit ? cols[(k++ + Math.floor(t / 400)) % 4] : "d";
+      else if (i === 5) cl = "o";
+      put(x + j, y + i, c, cl);
+    });
+  });
+}
+function drawGift(t) {
+  if (t < FLOWER) return false;
+  const x = 25, land = GROUND - 4, row = 85, fall = land * row;
+  let y = Math.min(land, Math.floor((t - FLOWER) / row));
+  const after = t - FLOWER - fall;
+  if (after > 0 && after < 260) y = land - 1;
+  put(x, y,     " \\o/", "p");
+  put(x, y + 1, "+-+-+", "r"); put(x + 2, y + 1, "+", "y");
+  put(x, y + 2, "| | |", "r"); put(x + 2, y + 2, "|", "y");
+  put(x, y + 3, "+-+-+", "r"); put(x + 2, y + 3, "+", "y");
+  if (after > 260 && after < 1100) put(9, GROUND - 7, "!", "y");
+  return after > 500;
+}
+function drawHearts(t, bloomed) {
+  if (bloomed && t - lastHeart > 900) {
+    lastHeart = t;
+    hearts.push({x: 8 + Math.random() * 2, b: t, c: Math.random() < 0.5 ? "p" : "r", ph: Math.random() * 6});
+  }
+  for (const h of hearts) {
+    const age = (t - h.b) / 1000;
+    h.y = GROUND - 6 - age * 3;
+    const x = h.x + age * 1.6 + Math.sin(age * 2.5 + h.ph) * 1.5;
+    if (h.y >= 0) put(Math.round(x), Math.floor(h.y), "♥", h.c);
+  }
+  hearts = hearts.filter(h => h.y === undefined || h.y >= 0);
+}
+
+let t0 = 0, prev = 0;
+function frame(now) {
+  if (!t0) t0 = prev = now;
+  const t = now - t0, k = Math.min(4, (now - prev) / 16.7);
+  prev = now;
+  clear();
+  drawSnow(k, t);
+  drawGround();
+  drawTree(t);
+  const bloomed = drawGift(t);
+  drawCat(t);
+  drawHearts(t, bloomed);
+  render();
+  raf = requestAnimationFrame(frame);
+}
+
+// --- typing ---
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function line(el, cls) {
+  const d = document.createElement("div");
+  d.className = cls; el.appendChild(d); return d;
+}
+async function type(el, text, cls, speed, id) {
+  const d = line(el, cls + " cur");
+  for (const c of [...text]) {
+    if (id !== run) return d;
+    d.textContent += c;
+    await sleep(speed + Math.random() * speed * 0.6);
+  }
+  d.classList.remove("cur");
+  return d;
+}
+
+async function start() {
+  const id = ++run;
+  cancelAnimationFrame(raf); t0 = 0; hearts = []; lastHeart = -1e9;
+  logEl.textContent = ""; msgEl.textContent = "";
+  logEl.style.display = ""; sceneEl.style.display = "none"; again.style.display = "none";
+
+  await type(logEl, '$ node regalo.js --per "' + NOME + '"', "w", 45, id);
+  await sleep(500);
+  for (const n of ["neve", "gatto", "alberello", "pacco", "cuori"]) {
+    if (id !== run) return;
+    const d = await type(logEl, "caricamento " + n + " ", "d", 18, id);
+    for (let i = 0; i < 14 - n.length; i++) { if (id !== run) return; d.textContent += "."; await sleep(25); }
+    const ok = document.createElement("span"); ok.className = "g"; ok.textContent = " ok"; d.appendChild(ok);
+    await sleep(160);
+  }
+  await type(logEl, "avvio ✓", "p", 40, id);
+  await sleep(900);
+  if (id !== run) return;
+
+  logEl.style.display = "none";
+  sceneEl.style.display = "block";
+  initSnow();
+  raf = requestAnimationFrame(frame);
+
+  await sleep(MSG);
+  for (const [txt, cls] of MESSAGGIO) {
+    if (id !== run) return;
+    await type(msgEl, "> " + txt, cls, 55, id);
+    await sleep(700);
+  }
+  await sleep(900);
+  const bar = await type(msgEl, "> caricamento regalo ", "d", 30, id);
+  const fill = document.createElement("span"); fill.className = "y"; bar.appendChild(fill);
+  for (let i = 0; i <= 10; i++) {
+    if (id !== run) return;
+    fill.textContent = "[" + "#".repeat(i) + " ".repeat(10 - i) + "] " + i * 10 + "%";
+    await sleep(i === 9 ? 900 : 180);
+  }
+  await sleep(700);
+  await type(msgEl, "> indizio:", "y", 50, id);
+  for (const l of INDIZIO) { await type(msgEl, "  " + l, "g", 55, id); await sleep(500); }
+  await sleep(900);
+  await type(msgEl, "> " + FINALE, "p", 60, id);
+  if (id !== run) return;
+  again.style.display = "block";
+}
+
+again.addEventListener("click", start);
+start();
+}
+</script>
+</body>
+</html>
